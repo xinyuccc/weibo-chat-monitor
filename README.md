@@ -1,191 +1,131 @@
-# 微博群聊自动抓取与 AI 总结回怼系统
+# 微博群聊监控与安全 AI 助手
 
-自动监控微博网页版群聊，抓取新消息存入本地 SQLite 数据库，并通过 DeepSeek API 定时生成群聊总结和多风格回怼言论。
+使用 Playwright 抓取指定微博群聊，将消息保存到本机 SQLite，并按需调用 DeepSeek 生成总结或回复草稿。项目默认不会自动发送回复；所有可变数据均放在用户数据目录，不写入源码或安装目录。
 
-## 功能概览
+## 隐私边界
 
-- **自动登录**：Playwright 无头浏览器 + 扫码登录，Cookie 持久化，一次登录长期有效
-- **实时监控**：定时抓取指定微博群聊的新消息，智能去重，反爬保护
-- **数据存储**：SQLite 本地数据库，支持按时间/发送人查询，每日自动备份
-- **AI 总结**：每小时自动总结群聊话题、参与者、关键观点，输出 Markdown 文件
-- **AI 回怼**：四种风格（犀利/阴阳怪气/幽默/理性反驳），针对单条消息智能生成
-- **通知推送**：可选钉钉/企业微信机器人 Webhook 推送总结
+- 当前仓库不应包含真实 API Key、Webhook、Cookie、群 ID、聊天记录、数据库、日志或个人风格画像。
+- Windows Cookie 使用当前用户的 DPAPI 加密，无法直接复制到其他账户使用。
+- `config.env` 中的 API Key 和 Webhook 仍是本机明文配置，不受 DPAPI 保护；不要放入 OneDrive、共享目录或任何会自动同步/备份的位置，并限制 Windows 账户访问。
+- 总结和回复功能会把所选群聊内容、发送者名称和附近上下文发送给配置的 AI 服务。
+- Webhook 通知会把生成的总结发送到钉钉或企业微信；默认关闭。
+- 数据库、总结和备份仍包含私密聊天内容。默认位于 `%LOCALAPPDATA%\WeiboChatMonitor`，不应放入 OneDrive、共享目录或安装包。
+- 自动发送具有账号、关系和平台风控风险，只应在明确知情并完成目标群与本人 UID 配置后使用。
 
-## 环境要求
+## 安装源码版
 
-- Python 3.10+
-- Playwright 浏览器（Chromium）
+要求 Windows 10/11、Python 3.10+；推荐 Python 3.12。
 
-## 安装步骤
-
-### 1. 克隆项目
-
-```bash
-cd auto_comment
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-### 2. 安装 Python 依赖
+创建外部配置模板：
 
-```bash
-pip install -r requirements.txt
+```powershell
+.\.venv\Scripts\python.exe main.py init
 ```
 
-### 3. 安装 Playwright 浏览器
+编辑 `%LOCALAPPDATA%\WeiboChatMonitor\config.env`。源码开发时也可以复制 `.env.example` 为仓库根目录的 `.env`；这两个文件均不得提交。
 
-```bash
-playwright install chromium
-```
-
-### 4. 配置环境变量
-
-```bash
-cp .env.example .env
-```
-
-编辑 `.env` 文件，填入你的配置：
+最低配置：
 
 ```ini
-# DeepSeek API 配置（必填）
 DEEPSEEK_API_KEY=sk-your-api-key-here
-DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
-
-# 微博群聊 ID（必填）
+DEEPSEEK_BASE_URL=https://api.deepseek.com
 WEIBO_GROUP_ID=your_group_id_here
-
-# 定时任务间隔（可选，默认值如下）
-SUMMARY_INTERVAL_MINUTES=60
-CRAWL_INTERVAL_SECONDS=30
-
-# 可选：通知推送
-# WEBHOOK_URL=https://hooks.example.com/your-webhook-url
+WEIBO_GROUP_NAME=your_exact_group_name_here
+SELF_USER_ID=your_weibo_uid_here
 ```
 
-### 5. 登录微博
+`SELF_USER_ID` 只在自动发送时强制要求，用于防止机器人回复自己的消息。
 
-```bash
+## 使用
+
+```powershell
+# 只检查文件/运行状态，不显示配置值
+python main.py status
+
+# 离线验证 DPAPI、SQLite 和打包的 Chromium
+python main.py doctor
+
+# 扫码登录；Cookie 会使用 DPAPI 加密保存
 python main.py login
-```
 
-执行后会打开浏览器窗口显示微博登录页，用手机微博扫码即可完成登录。Cookie 会自动保存，后续无需重复登录。
-
-## 使用方法
-
-### 启动持续监控
-
-```bash
+# 默认只监控并写入本地数据库；不调用 AI、不发 Webhook
 python main.py run
+
+# 显式启用每小时 AI 总结；结果只写数据库，不发 Webhook
+python main.py run --summary
+
+# 再次显式允许把总结发送到已配置 Webhook
+python main.py run --summary --notify
+
+# 显式把本轮新消息交给 AI 生成草稿并显示在控制台，不发送
+python main.py run --auto-reply
+
+# 高风险：生成并自动发送；首次抓取只建立历史基线，不会回复历史消息
+python main.py run --auto-reply --auto-send
 ```
 
-启动后会在后台定时抓取群聊消息，并按配置的间隔自动生成 AI 总结。
+手动操作：
 
-### 手动生成总结
-
-```bash
-# 今日总结
+```powershell
 python main.py summary --range today
-
-# 昨日总结
-python main.py summary --range yesterday
-
-# 最近 3 小时总结
-python main.py summary --range 3h
-
-# 同时推送通知
-python main.py summary --range today --notify
-```
-
-### 生成回怼
-
-```bash
-# 对消息 ID 为 5 的消息生成犀利型回怼
-python main.py comeback --msg-id 5 --style sharp
-
-# 幽默风格
-python main.py comeback --msg-id 5 --style humorous
-
-# 阴阳怪气
-python main.py comeback --msg-id 5 --style sarcastic
-
-# 理性反驳
+python main.py summary --range 3h --notify
+# 只有显式指定时才额外保存本地 Markdown
+python main.py summary --range today --save-file
 python main.py comeback --msg-id 5 --style rational
-```
-
-### 查询历史消息
-
-```bash
-# 查询指定发送人的消息
-python main.py query --sender 张三
-
-# 按时间范围查询
-python main.py query --from "2026-05-13 10:00:00" --to "2026-05-13 12:00:00"
-
-# 限制返回条数
-python main.py query --sender 李四 --limit 100
-```
-
-### 手动备份数据库
-
-```bash
+python main.py comeback --msg-id 5 --style rational --send
+python main.py query --sender 张三 --limit 20
 python main.py backup
+
+# 显式删除数据库中 30 天以前的消息和总结
+python main.py purge --days 30 --confirm DELETE
 ```
 
-## 如何获取微博群聊 ID
+所有发送动作都会要求侧栏中存在唯一、精确匹配的群名；找不到或存在重名时安全失败。程序只在输入框发送后被确认清空时报告提交成功，但这不等同于微博服务器最终送达回执。
 
-1. 在网页版微博中打开群聊页面
-2. 查看浏览器地址栏 URL
-3. URL 中的数字即为群聊 ID（如 `https://weibo.com/chat/group/123456` 中的 `123456`）
-4. 将该 ID 填入 `.env` 文件的 `WEIBO_GROUP_ID`
+## 数据安全改进
 
-## 项目结构
+- 将微博原始消息 ID 持久化并建立唯一索引，避免重启后重复抓取。
+- `summary_processed` 与 `reply_processed` 分离，两个任务不会互相吞消息。
+- 支持常见的今天、昨天、日期和 Unix 时间戳，避免历史消息被标成今天。
+- 使用 SQLite Backup API 合并 WAL 中的已提交数据；默认保留 14 份备份。
+- 默认保留数据库记录 30 天；定时维护会先备份再清理，可在配置中调整。
+- AI 输入使用 JSON 和明确的不可信数据边界；格式异常时自动回复判断安全失败。
+- 自动发送前会拒绝链接、@、手机号、身份证号、长数字串和常见密钥形态；这只能降低风险，不能替代人工确认。
+- Webhook 默认只允许钉钉和企业微信官方 HTTPS 主机，不跟随重定向。
 
-```
-auto_comment/
-├── main.py                  # 程序入口
-├── config.py                # 配置管理
-├── database/db_manager.py   # 数据库操作
-├── crawler/
-│   ├── weibo_login.py       # 微博登录
-│   └── chat_crawler.py      # 消息抓取
-├── ai/
-│   ├── summarizer.py        # AI 总结
-│   └── comeback.py          # AI 回怼
-├── scheduler/
-│   └── task_scheduler.py    # 定时任务
-├── notifier/
-│   └── notifier.py          # 通知推送
-├── utils/
-│   ├── logger.py            # 日志系统
-│   └── helpers.py           # 工具函数
-├── data/                    # 运行时数据
-│   ├── cookies/             # 登录 Cookie
-│   ├── backups/             # 数据库备份
-│   └── summaries/           # 总结 Markdown
-└── logs/                    # 日志文件
+## 构建 Windows EXE
+
+项目提供 PyInstaller `onedir + console` 构建。构建脚本安装与 Playwright 版本匹配的 Chromium，删除 Playwright 的构建机链接元数据，并扫描配置、Cookie、数据库、日志、真实密钥形态和构建用户绝对路径；发现任一项即失败。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\packaging\build_windows.ps1
 ```
 
-## 常见问题
+产物位于 `dist\WeiboChatMonitor\WeiboChatMonitor.exe`。Chromium 会显著增加体积；首版不使用 `onefile`，避免每次启动解压整个浏览器。
 
-### Q: 登录后提示 Cookie 失效？
+## Codex Skill
 
-Cookie 有效期通常为一周左右。失效后重新执行 `python main.py login` 即可。
+`skills/operate-weibo-chat-monitor` 是安全控制层，只调用本地源码或 EXE：
 
-### Q: 抓取不到消息？
+- 默认只做 `status`；
+- 不读取、搜索或输出 API Key、Webhook、Cookie 和浏览器数据；
+- AI 外传、写文件、单次发送和无人值守自动发送分别要求独立确认；
+- `-AutoReply` 只生成草稿；只有再加 `-AutoSend` 才允许自动发送。
 
-1. 确认群聊 ID 正确
-2. 确认该群聊中有新消息
-3. 微博页面结构可能已更新，查看 `logs/monitor.log` 了解详细错误
-4. 尝试在 `chat_crawler.py` 中调整 `MESSAGE_SELECTORS` 选择器
+安装时复制整个 `operate-weibo-chat-monitor` 文件夹到个人 Codex skills 目录。Skill 不承担 24/7 常驻运行，长期监控仍由 EXE 或 Windows 任务计划负责。
 
-### Q: API 调用失败？
+## 验证
 
-1. 确认 `.env` 中 `DEEPSEEK_API_KEY` 正确
-2. 确认 DeepSeek 账户余额充足
-3. 系统会自动重试 3 次，查看日志确认是否全部失败
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m compileall -q ai crawler database notifier scheduler utils main.py config.py tests
+```
 
-### Q: 如何修改总结的定时间隔？
-
-修改 `.env` 中的 `SUMMARY_INTERVAL_MINUTES` 值（单位为分钟）。
-
-### Q: 数据库文件在哪？
-
-默认在 `data/weibo_chat.db`，可通过 `.env` 中的 `DATABASE_PATH` 自定义路径。
+微博网页 DOM 可能变化。发送或长期运行前，应先用专用测试群验证选择器、登录状态和目标群校验。
