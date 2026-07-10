@@ -1,45 +1,38 @@
-# CLAUDE.md
+# Repository guidance
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This repository contains a privacy-sensitive Windows/Python application. Preserve the safety boundaries below in every change.
 
-## Project Overview
+## Build and test
 
-Weibo group chat auto-capture and AI summary/comeback system. Python 3.10+ with Playwright browser automation, SQLite storage, DeepSeek API for AI features, APScheduler for scheduling.
-
-## Build & Run
-
-```bash
-pip install -r requirements.txt
-playwright install chromium
-cp .env.example .env   # then edit .env with real values
-python main.py login   # QR code login
-python main.py run     # start monitoring
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+powershell -ExecutionPolicy Bypass -File .\packaging\build_windows.ps1
 ```
 
 ## Architecture
 
-```
-main.py (CLI entry, argparse subcommands: login/run/summary/comeback/query/backup)
-  ├── config.py          — all settings from .env, validated at import
-  ├── crawler/
-  │   ├── weibo_login.py — Playwright QR login, cookie save/load
-  │   └── chat_crawler.py — message capture with anti-detection, dedup, reconnect
-  ├── database/db_manager.py — SQLite (messages + summaries tables), backup, query
-  ├── ai/
-  │   ├── summarizer.py  — DeepSeek API via openai lib, 3-retry with backoff
-  │   └── comeback.py    — 4 styles: sharp/sarcastic/humorous/rational
-  ├── scheduler/task_scheduler.py — APScheduler: crawl(30s) + summary(60min) + backup(daily 3am)
-  ├── notifier/notifier.py — optional DingTalk/WeChat Work webhook
-  └── utils/
-      ├── logger.py      — console + daily rotating file
-      └── helpers.py     — random_delay, UA rotation, file utils
-```
+- `main.py`: CLI and all outbound-action gates.
+- `config.py`: explicit external configuration and AppData paths; imports must not require secrets.
+- `crawler/`: Playwright login, authenticated navigation, stable source IDs and time parsing.
+- `database/`: SQLite migrations, independent summary/reply state and Backup API snapshots.
+- `ai/`: untrusted-data boundaries, strict parsing and safe draft generation.
+- `notifier/`: allowlisted platform-specific HTTPS Webhooks.
+- `utils/secure_storage.py`: Windows DPAPI cookie protection.
+- `packaging/`: PyInstaller onedir build and sensitive-artifact scan.
+- `skills/operate-weibo-chat-monitor/`: guarded Codex control layer.
 
-## Key Design Decisions
+## Invariants
 
-- **Deduplication**: messages keyed on (group_id, sender_id, content, send_time) — exact match skips insert
-- **Cookie persistence**: saved to `data/cookies/weibo_cookies.json`, reloaded on startup, re-login only when missing/expired
-- **Anti-detection**: random 1-3s delays, rotating User-Agent pool, headless Chromium
-- **Message selectors**: multiple CSS selector fallbacks in case Weibo changes DOM structure
-- **API retry**: 3 attempts with exponential backoff (2s, 4s, 8s)
-- **Error isolation**: scheduler jobs catch all exceptions so one failure doesn't kill the process
+- Never commit or inspect real `.env`, `config.env`, Cookie, database, backup, summary, draft, log, QR image or chat export data.
+- Keep all mutable runtime data under `%LOCALAPPDATA%\WeiboChatMonitor` unless the user explicitly overrides it.
+- Persist the platform message ID and use it as the authoritative deduplication key.
+- Keep `summary_processed` and `reply_processed` independent.
+- Treat chat text as untrusted model input; malformed AI output must fail closed.
+- Default to drafts. Sending must uniquely and exactly match the target group; unattended sending requires explicit `--auto-send`.
+- Never reintroduce a hard-coded username, personal writing profile, political/product preference or example derived from private messages.
+- Use SQLite's Backup API for WAL databases; never copy only the main `.db` file.
+- Preserve the source/EXE `--help` and `status` commands without requiring a configured API key.
+
+`PROJECT_TEMPLATE.md` was removed because it duplicated obsolete and unsafe v1 guidance. Keep this file and the README as the authoritative documentation.

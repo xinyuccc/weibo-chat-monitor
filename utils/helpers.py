@@ -30,7 +30,10 @@ def random_user_agent() -> str:
 
 def ensure_dir(path: str) -> None:
     """确保目录存在，不存在则创建。"""
-    os.makedirs(path, exist_ok=True)
+    # ``os.path.dirname('file.db')`` 会返回空字符串；这种情况下文件位于
+    # 当前目录，无需创建父目录。
+    if path:
+        os.makedirs(path, exist_ok=True)
 
 
 def sanitize_filename(name: str) -> str:

@@ -1,11 +1,16 @@
 # Environment
 .env
+config.env
 
 # Database
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
 
 # Logs
 logs/
@@ -13,11 +18,21 @@ logs/
 
 # Runtime data
 data/
+backups/
+cookies/
+drafts/
+summaries/
+summary_*.md
+weibo_cookies.json
+weibo_cookies.bin
+qrcode_*.png
+login_page_*.png
 
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
+.pytest_cache/
 dist/
 build/
 .venv/
